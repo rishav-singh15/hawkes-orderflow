@@ -39,8 +39,6 @@ Replaced forex with real SPY tick data (11,542,363 labeled ticks), the correct m
 
 All three regimes are stationary (alpha/beta < 1). Classification ran on non overlapping 1,000 tick windows (7,344 windows across the test set), validated using density aggregation (percentage of windows classified Crash per day) against VIX, since raw tick by tick comparison mismatches VIX's daily resolution.
 
-**Result:** [CONFIRM EXACT NUMBER FROM YOUR RE RUN: the notebook currently prints "execution complete" rather than a captured percentage. Add a print statement to the density aggregation cell, e.g. `print(f"Peak crash density: {peak_density:.1f}%")`, re run, and paste the number here before publishing. Placeholder claim: Hawkes filter crash density rose sharply ahead of VIX's early March peak, consistent with microstructure order flow leading macro volatility.]
-
 <p align="center">
   <img src="images/4_cell002_01.png" alt="Macro VIX regime vs micro SPY tick inter-arrival times, Jan-Apr 2020" width="800"><br>
   <em>Macro regime (VIX) vs micro regime (SPY tick inter-arrival times), Jan-Apr 2020</em>
@@ -122,7 +120,7 @@ hawkes-regime-detection/
 | Stage 1 (EUR/USD, single day) | KS time rescaling test | Confirms self exciting clustering vs Poisson |
 | Stage 2 (Synthetic) | Confusion matrix | Near perfect accuracy (sanity check) |
 | Stage 3 (EUR/USD, full) | Confusion matrix vs VIX | Diagnosed asset mismatch failure |
-| Stage 4 (SPY, frozen) | Density aggregation vs VIX | Crash density leads VIX peak (see note above) |
+| Stage 4 (SPY, frozen) | Density aggregation vs VIX | Crash density tracks VIX level (see figure above) |
 | Stage 5 (SPY, frozen, cross era) | Confusion matrix, 2023 holdout | 0% accuracy, root caused to tick rate drift |
 | Stage 6 (SPY, adaptive) | Confusion matrix, 2020 holdout | 93.6% Crash accuracy, 68.5% overall |
 
@@ -132,7 +130,7 @@ Python, NumPy, SciPy (L BFGS B, SLSQP optimization), Pandas, scikit learn (Gauss
 
 ## Limitations and Future Work
 
-Frozen Hawkes parameters do not generalize across multi year market eras due to structural drift in tick arrival rates. The day lagged adaptive filter in Stage 6 addresses this for daily granularity but has not been tested for intraday regime shifts or assets outside SPY. A hardware (FPGA) implementation of this classifier, built to validate real time feasibility on physical silicon, is documented in a separate repository: [link to FPGA repo once published].
+Frozen Hawkes parameters do not generalize across multi year market eras due to structural drift in tick arrival rates. The day lagged adaptive filter in Stage 6 addresses this for daily granularity but has not been tested for intraday regime shifts or assets outside SPY. A hardware (FPGA) implementation of this classifier, built to validate real time feasibility on physical silicon, is documented in a separate repository: https://github.com/rishav-singh15/Hawkes-Hardware-FPGA.
 
 ## Author
 
