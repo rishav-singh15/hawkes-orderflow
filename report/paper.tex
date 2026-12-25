@@ -1,0 +1,330 @@
+% To build it, run this three times inside report/:  pdflatex paper.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,graphicx,booktabs,caption,enumitem,xcolor}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks,allcolors=blue!45!black]{hyperref}
+\hypersetup{pdftitle={How Much Hawkes Is Worth Its Latency?},pdfauthor={Rishav Singh}}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=1pt,topsep=3pt}
+\graphicspath{{results/figures/}{../results/figures/}}   % works from the main folder and from report/
+\setlength{\parskip}{2pt}
+\setlength{\bibsep}{2pt}
+
+\title{\vspace{-1.6cm}How Much Hawkes Is Worth Its Latency?\\[4pt]\large Five-second order flow forecasts on 61 locked days}
+\author{Rishav Singh\thanks{Code, plan, log and results: \url{https://github.com/rishav-singh15/hawkes-orderflow}. The trades come from Binance Vision under CC BY-NC-SA 4.0,
+so this text and its figures carry the same licence.}}
+\date{25 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Hawkes processes describe how trades set off more trades, and they have been proposed for forecasting order flow. We ask how much of such a
+model is worth its cost when the forecast has to be ready within tens of nanoseconds of each trade. The task is the balance of buys and sells over the
+next five seconds, for Bitcoin and Ether on Binance spot. All settings were chosen on open days and frozen, and then 61 locked days were opened once.
+A Hawkes model with four exponentials, which we call memories, beats the best simple baseline, a vector autoregression, by 9.9\% of its $R^2$ on Bitcoin
+and by 27\% on Ether. It ties with a plain regression on the same kind of fading trade counts, on a test that was large enough to notice a gap of 2 to 3\%. The regression needs
+30\,ns per trade, the Hawkes model 37\,ns. Two things we met on the way mattered more than the choice of model. The likelihood prefers memories of a few
+milliseconds, which are useless for a five-second forecast. And counting each burst of trades once nearly doubles the score of the Hawkes model on
+Ether. In whole-number arithmetic the regression loses 0.04\% of its $R^2$. We have not synthesised it for a chip.
+\end{abstract}
+
+\section{The question}
+
+Trades come in bursts. One order triggers others, through stop orders, through algorithms that react, or because the same trader is not finished yet. A
+Hawkes process \citep{hawkes1971} writes this down directly: every event raises the rate of further events for a while. It is a standard tool for
+describing markets \citep{bacry2015}, and forecasting with it seems natural. If buying makes more buying likely, a model of who sets off whom should
+know which side will lead next.
+
+The paper closest to ours tests this on one trading day of Nifty futures \citep{nittur2025}. Among seven models, a Hawkes process with several
+exponentials does best. But a simple vector autoregression is not rejected either, no rival is a cheap model with several memories, and speed is given
+as an argument without being measured. And one day is only one day. So we ask:
+
+\begin{enumerate}
+\item Does a Hawkes model forecast better than simple methods, on many days that nobody has looked at?
+\item If it does, is it the Hawkes structure that helps, or only the memory that comes with it? And what does it cost in nanoseconds?
+\item Does the winner survive the whole-number arithmetic of a chip?
+\end{enumerate}
+
+The short answers: yes, compared with the usual baselines. Only the memory, and Hawkes costs about 7\,ns more. Yes, with room to spare. None of this is about
+making money, because costs, spreads and queues are not in the data.
+
+\section{What others have done}
+
+\citet{munitoke2019} come closest to our second question. On 36 Paris stocks they feed Hawkes memories into a ratio model, and it guesses the side of the
+next trade almost exactly as well as the Hawkes process itself. In a follow-up, plain Hawkes loses to ``the same side as last time'' on more than 90\% of
+stock-days \citep{sfendourakis2020}. We found both papers only when we searched again before writing. Our target, our rivals and the cost measurements
+are different, but the direction of the result is not new.
+
+Hawkes processes have been put on FPGAs before, both for fitting \citep{guoluk2013} and for computing the intensity \citep{guo2013}. We could read only
+the abstracts. They report large gains in throughput. We care about the delay between one trade and the next forecast.
+
+\citet{hedges2026} relates accuracy to compute for order book models and shows that counting operations is a poor stand-in for measuring time, so we
+measure. At the other end of the scale, \citet{pandey2026} trains a network with 3.5 million parameters on raw trades. We use no neural network.
+\citet{mehrtens2026} find that much of the reported lead of neural event models came from comparing them with stiff Hawkes models, so it seemed right to
+give the simple family a fair chance first.
+
+Finally, \citet{filimonov2015} show how easily a Hawkes fit sees self-excitation that is not there. The next section repeats part of that exercise on
+our own event rate.
+
+\section{Data}\label{sec:data}
+
+We use every aggressive trade on Binance spot in BTCUSDT and ETHUSDT, stamped to the microsecond. A buy is a trade that a buyer started. Futures are the
+bigger market, but the public files there are summed over windows of 100\,ms.
+
+One order that eats through several prices appears as several rows with the same stamp, so we merge rows that share a microsecond and a side. That sounds
+like a detail. But take random trades with no self-excitation at all, at the average rate of our Bitcoin data, and fit a Hawkes model. Its branching
+ratio, roughly the number of further trades that one trade sets off, comes out at 0.04, and the truth is 0. Split the same trades into rows as often as
+real orders are, and it comes out at 0.47. Cut the stamps to 100\,ms, and it is 0.23.
+
+After merging, the open Bitcoin days have between 0.15 and 1.46 million trades. No trade ID is missing on any day we use. The days are divided like this:
+
+\begin{center}\small
+\begin{tabular}{lll}
+\toprule
+Part & Days in 2026 & Use \\ \midrule
+Pilot & 1--7 June & finding bugs \\
+Develop & 1 July -- 31 August & trying things out, scored from 16 July on \\
+Validation & 1--30 September & choosing the settings, by a rule fixed beforehand \\
+\textbf{Test} & 1 October -- 30 November & \textbf{locked, opened once} \\ \bottomrule
+\end{tabular}
+\end{center}
+
+\section{Models}
+
+\paragraph{Memories.} Hawkes and its main rival read the same kind of input. For each side $j$ (buys, sells) and each half-life $h_k$ there is a count
+that fades,
+\begin{equation}
+z_{jk}(t)=\sum_{t_n\le t,\ \text{side } j} 2^{-(t-t_n)/h_k}.
+\end{equation}
+A new trade adds 1, and between trades the count shrinks. All half-lives are powers of two in microseconds, which turns the fading into a shift and a
+table lookup. It costs next to nothing, because around the best half-life the score hardly changes from one power to the next.
+
+\paragraph{Hawkes.} With $\beta_k=\ln 2/h_k$, the rate of trades on side $i$ is
+\begin{equation}
+\lambda_i(t)=\mu_i+\sum_{j,k}\alpha_{ijk}\,\beta_k\,z_{jk}(t),
+\end{equation}
+where $\alpha_{ijk}$ is the average number of trades on side $i$ that one trade on side $j$ sets off through memory $k$. We keep the half-lives fixed.
+Then the log-likelihood is concave in $\mu$ and $\alpha$, and Newton's method finds its one maximum. The state runs on over midnight, and the integral of
+the rate is exact.
+
+The forecast needs no simulation. The expected numbers of buys and sells over the next $\tau$ seconds are $c(\tau)+W(\tau)\,z$, where $c$ and $W$ come
+from one matrix exponential that is computed in advance. The signal is $(\hat N_b-\hat N_s)/(\hat N_b+\hat N_s)$. The model is refitted every day on the
+day before. A second version is refitted every hour on the last 24 hours.
+
+\paragraph{Regression.} The rival takes the same counts and skips the point process:
+\begin{equation}
+\hat y=w_0+\sum_k w_k\,\frac{z_{bk}-z_{sk}}{\max(z_{bk}+z_{sk},\,1)},
+\end{equation}
+with weights from ordinary least squares. The floor of 1 keeps a memory that has nearly faded away from voting with full force.
+
+\paragraph{Simple baselines.} The imbalance of the last five seconds; a moving rate, which is the regression with one memory; and a vector autoregression
+(VAR) on the numbers of buys and sells in the last steps.
+
+\paragraph{Bursts.} Same-side trades that follow each other within a few milliseconds can be counted as one. Section~\ref{sec:open} explains where this
+comes from. The target always counts every trade.
+
+\section{How the models are judged}
+
+Every five seconds each model forecasts $y=(N_b-N_s)/(N_b+N_s)$ for the next five seconds. A step without trades counts as $y=0$. A model learns from the
+past only: Hawkes parameters from the day before, everything else from the last seven days. Each signal goes through a straight line fitted on those
+seven days, so no model is punished for its scale. The score is the out-of-sample $R^2$ against a constant, pooled over all days.
+
+We chose the settings on the validation days by a rule: the best average score over the two coins, and then the cheapest setting within 1\% of it. After
+that, plan, code and settings were frozen with a git tag, and the test days were downloaded and scored once. Three comparisons count as tests, each with
+an interval from resampling blocks of five days and a Holm correction. We call a model \emph{worth it} if its gain is clear and at least 10\% of the
+rival's $R^2$.
+
+\section{What the open days taught us}\label{sec:open}
+
+\subsection{The better likelihood gives the worse forecast}
+
+Take a Hawkes model with a single memory and vary its half-life (Figure~\ref{fig:puzzle}). The likelihood is best at 4\,ms on Bitcoin and 2\,ms on Ether.
+On a typical day 19\% of the Bitcoin trades and 29\% of the Ether trades come less than a millisecond after the one before, and explaining these bursts is
+where the likelihood gains most. The five-second forecast is best at 4 and 2 \emph{seconds}.
+At the half-life that the likelihood prefers, the Bitcoin forecast is worth next to nothing: an $R^2$ of 0.002, against 0.094 at 4\,s.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{3_likelihood_against_forecast.pdf}
+\caption{The likelihood and the forecast want different memories. A Hawkes model with one half-life, fitted on one day and tested on the next, 16 July to 31
+August. Dashed: the best half-life.}\label{fig:puzzle}
+\end{figure}
+
+More memories do not repair this. With five of them, from 0.26\,ms to 17\,s, the likelihood is far better than with any single one, and the forecast still
+loses to the moving rate: 0.084 against 0.094 on Bitcoin, 0.024 against 0.033 on Ether.
+
+\subsection{Four possible reasons}
+
+We tried one change at a time, on the develop days, and wrote down a guess before each.
+
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+Change & Bitcoin & Ether \\ \midrule
+Merge same-side trades less than 1\,ms apart & $+0.015$ & $+0.017$ \\
+Refit every hour on the last 2 hours & $-0.010$ & $-0.005$ \\
+Fit the weights on the next step's counts & $+0.007$ & $+0.004$ \\
+Divide the expected difference by the recent volume & $-0.010$ & $-0.002$ \\ \bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize Change in $R^2$ against the five-memory Hawkes model.}
+\end{center}
+
+The bursts are the main reason. Our reading is that one decision often reaches the market in many pieces, and the fit then bends towards explaining the
+pieces. Taking the fast memories out of the \emph{model} does not help. Taking the bursts out of the \emph{data} does. With a gap of 10\,ms Hawkes catches
+up with the regression, which also gains, but less (Figure~\ref{fig:bursts}).
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{4_bursts.pdf}
+\caption{Counting a burst once helps every model, and Hawkes most. Develop days. The two models with five memories use half-lives from 0.26\,ms to
+17\,s.}\label{fig:bursts}
+\end{figure}
+
+The model also fits better, though partly because the hardest gaps are gone from the data. If it were true, the gaps between trades, rescaled by its rate,
+would follow an exponential distribution \citep{brown2002}. For five memories on all trades, the largest distance between the two distributions is 0.079
+on Bitcoin and 0.080 on Ether, on days that the model had not seen. For the final four memories on merged trades it is 0.037 and 0.050. So the model
+is still clearly wrong: with several hundred thousand trades a day, a distance of 0.003 is enough to reject it.
+
+\subsection{Three memories are enough}
+
+What the first grid lacked was a memory of about a minute. From then on we climbed a ladder: 4.2\,s, then 67\,s, 0.26\,s, 16\,ms and 1\,ms. For both models
+the third memory brings the last gain worth having. September chose the regression with three memories and a burst gap of 3\,ms, Hawkes with four and
+10\,ms, and as the best simple baseline the VAR with 32 lags and 10\,ms.
+
+\section{The locked days}\label{sec:test}
+
+\begin{table}[b]\centering\small
+\caption{Out-of-sample $R^2$ on the 61 locked days, and the time from a trade to the new forecast. Bold: the model we recommend. The time leaves out the
+refits, which run beside the engine.}\label{tab:main}
+\begin{tabular}{lrrr}
+\toprule
+ & Bitcoin & Ether & ns per trade \\ \midrule
+Last five seconds & 0.0790 & 0.0303 & 18 \\
+Moving rate, one half-life & 0.0959 & 0.0412 & 26 \\
+VAR, 32 lags & 0.1018 & 0.0452 & 59 \\
+\textbf{Regression, three memories} & \textbf{0.1133} & \textbf{0.0573} & \textbf{30} \\ \midrule
+Hawkes, one memory & 0.0998 & 0.0435 & 30 \\
+Hawkes, four memories & 0.1119 & 0.0575 & 37 \\
+Hawkes, refitted every hour & 0.1121 & 0.0584 & 40 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:main} and Figure~\ref{fig:main} show the result, and Figure~\ref{fig:tests} the three tests. A later repeat of the whole run
+with the same code gave the same digits.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{1_accuracy_against_time.pdf}
+\caption{Hawkes and the regression climb to the same height, and the regression gets there sooner. Each line adds memories. Bars are 95\% intervals for the
+gap to the regression with three memories (dashed line), not corrected for looking at many models.}\label{fig:main}
+\end{figure}
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{2_three_comparisons.pdf}
+\caption{Hawkes beats the best simple baseline and ties with the regression. Gain in $R^2$ of the Hawkes model with 95\% intervals. The dashed line is the
+10\% that we asked for before calling a model worth it.}\label{fig:tests}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Against the VAR}, Hawkes gains 0.010 on Bitcoin (0.007 to 0.013) and 0.012 on Ether (0.010 to 0.014). It is ahead on 55 and 59 of the 61
+days. That is 9.9\% and 27\% of the VAR's $R^2$. Our bar was 10\%, so on Bitcoin the answer to ``worth it'' is no, by a hair, and we leave it there.
+\item \textbf{Against the regression at its best}, the difference is $-0.001$ ($-0.004$ to $0.001$) and $0.000$ ($-0.001$ to $0.001$).
+\item \textbf{Against the regression on the same memories}, it is $-0.001$ on both ($-0.003$ to $0.001$ and $-0.002$ to $-0.0001$). If anything, the Ether
+result leans towards the regression; the corrected $p$-value is 0.056.
+\end{itemize}
+
+Before the test we expected to notice a true gap of 2 to 3\% of the $R^2$ eight times out of ten. The result fits that: the largest advantage over the
+regression that any of the four intervals leaves open for Hawkes is 2.4\%. By the rule of the plan we recommend the regression, because it is the fastest
+of the three and nothing slower is worth its price.
+
+The levels are known less well than the gaps, because good and bad weeks lift and sink all models together. On Bitcoin the interval for the regression's
+own $R^2$ runs from 0.083 to 0.147.
+
+The plan also said when Ether would agree with Bitcoin: same signs, same ``worth it'' answers. To the letter it agrees on one comparison of three, because a
+tie can have either sign, and because 9.9\% and 27\% fall on two sides of a line. We should have seen that coming. In substance the coins tell one story.
+
+The picture is the same 1 and 30 seconds ahead. The regression reaches 0.062 and 0.126 on Bitcoin, Hawkes 0.063 and 0.120. As a guess of which side will
+lead, both are right 60\% of the time on Bitcoin and 58\% on Ether (balanced between the sides), where a coin toss gets 50\%. None of these were tests.
+
+\section{Speed and whole numbers}
+
+\paragraph{Time.} We replayed the busiest September day, 1.46 million Bitcoin trades, through a small C++ engine for each model. Every trade has to wait for
+the forecast before it. So the figure is the time from a trade to its forecast and not the throughput, which is up to 2.6 times better and flatters every
+model. On one core of a shared cloud machine (Intel Xeon, 2.1\,GHz) the regression with three memories takes 30\,ns and Hawkes with
+four 37\,ns.
+
+Memories cost surprisingly little. Going from one to seven adds 16 to 17\,ns, because the processor fades them side by side. The chain that every model has
+cannot be split: look up the decay, fade, add, divide. So on a CPU, latency is a weak argument for a simpler model. The stronger one is that the extra
+parts do nothing.
+
+\paragraph{Fewer bits.} A chip prefers whole numbers. We cut one width at a time, kept the smallest that lost less than 0.2\% of $R^2$, and then made all the
+cuts together (Figure~\ref{fig:bits}). The regression gets by with 6 fraction bits for a memory, 6 for a weight, 6 for the decay and 8 for a division. All
+together that costs 0.2\% of $R^2$ in September and 0.04\% on the locked days. Hawkes needs wider weights and decays, 10 and 8 bits, and loses 0.4\% on the
+locked days.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{5_fewer_bits.pdf}
+\caption{Very little precision is needed. Share of $R^2$ lost in September when one width is cut and the others stay generous. ``Bits'' are fraction bits.
+The dashed line is the 0.2\% that each cut may cost, and the widths we chose are ringed.}\label{fig:bits}
+\end{figure}
+
+The decay needs a trick. If a gap of 200\,\textmu s is rounded to the clock of a memory that lasts a minute, it becomes zero, every time, and the memory
+never fades. Instead of a finer clock, each memory keeps the time that has not made a full tick yet and adds it to the next gap. Then four ticks per
+half-life are enough, and the decay table has four entries.
+
+\paragraph{How far we got.} The regression exists as a hardware function in C++ with exact bit widths. Compiled with AMD's open integer types, it gives the
+same output as our reference on each of 2.4 million real trades. We had no access to a synthesis tool. So we know that the arithmetic is right, and we do
+not know how large or how fast the circuit would be.
+
+\section{Limits}
+
+\begin{itemize}
+\item One exchange and two coins that move together, in half a year. Ether is a second look, not independent proof.
+\item Trades only. In \citet{sfendourakis2020} it is the order book that improves on simple rules.
+\item No costs, no queues, no claim about profit.
+\item The plan was tagged on the same computer, minutes before the test, and the public repository starts after it, so the order cannot be checked from
+outside. The code is ready to run on January 2027, days that did not exist when it was
+frozen. That will be the stronger test.
+\item The timings come from a shared cloud machine, where a second run gave 29 and 35\,ns instead of 30 and 37. We expect the order to hold elsewhere, but
+not the numbers.
+\item Merging bursts throws real trades together. We chose the gap by its score, not because we know what a burst is.
+\end{itemize}
+
+\section{Conclusion}
+
+For the next five seconds of order flow, what helps is to remember recent trades at a few speeds, from a quarter of a second to a minute. A Hawkes process
+does that, and so it beats models that do not. A regression does it as well, with fewer steps. We found no sign that the point process adds something of
+its own.
+
+The more useful lesson may be about likelihood. The model that describes the trades best can be the wrong one to forecast with, if what it
+describes so well happens a thousand times faster than the thing you want to know.
+
+\appendix
+\section{Mistakes we made, and caught}
+
+\begin{itemize}
+\item The library optimiser for the first Hawkes fits reported success far from the maximum. On random trades this produced a branching ratio of 0.33 out of
+nothing. Newton's method with an explicit check of the slope replaced it.
+\item We first fitted the calibration line on signals from older parameters. A refit changes the scale, and one model scored $R^2=-3.7$.
+\item A gap of exactly 10\,ms counted as a burst in Python and not in C++. The test that compares every step of both found it.
+\item The plan for this project quoted 0.048 for Hawkes on four pilot days. With the same code we get 0.074 and could not find out why.
+\end{itemize}
+
+{\small
+\begin{thebibliography}{99}
+\bibitem[Bacry et~al.(2015)]{bacry2015} E.~Bacry, I.~Mastromatteo, J.-F.~Muzy. Hawkes processes in finance. \emph{Market Microstructure and Liquidity} 1(1):1550005, 2015. \href{https://doi.org/10.1142/S2382626615500057}{doi:10.1142/S2382626615500057}
+\bibitem[Brown et~al.(2002)]{brown2002} E.~N.~Brown, R.~Barbieri, V.~Ventura, R.~E.~Kass, L.~M.~Frank. The time-rescaling theorem and its application to neural spike train data analysis. \emph{Neural Computation} 14(2):325--346, 2002. \href{https://doi.org/10.1162/08997660252741149}{doi:10.1162/08997660252741149}
+\bibitem[Filimonov and Sornette(2015)]{filimonov2015} V.~Filimonov, D.~Sornette. Apparent criticality and calibration issues in the Hawkes self-excited point process model: application to high-frequency financial data. \emph{Quantitative Finance} 15(8):1293--1314, 2015. \href{https://doi.org/10.1080/14697688.2015.1032544}{doi:10.1080/14697688.2015.1032544}
+\bibitem[Guo and Luk(2013)]{guoluk2013} C.~Guo, W.~Luk. Accelerating maximum likelihood estimation for Hawkes point processes. \emph{FPL 2013}, pp.~1--6. \href{https://doi.org/10.1109/fpl.2013.6645502}{doi:10.1109/fpl.2013.6645502}
+\bibitem[Guo et~al.(2013)]{guo2013} C.~Guo, W.~Luk, E.~Vinkovskaya, R.~Cont. Customisable pipelined engine for intensity evaluation in multivariate Hawkes point processes. \emph{ACM SIGARCH Computer Architecture News} 41(5):59--64, 2013. \href{https://doi.org/10.1145/2641361.2641371}{doi:10.1145/2641361.2641371}
+\bibitem[Hawkes(1971)]{hawkes1971} A.~G.~Hawkes. Spectra of some self-exciting and mutually exciting point processes. \emph{Biometrika} 58(1):83--90, 1971. \href{https://doi.org/10.1093/biomet/58.1.83}{doi:10.1093/biomet/58.1.83}
+\bibitem[Hedges(2026)]{hedges2026} C.~E.~Hedges. The inference-compute frontier for limit order book prediction. \href{https://arxiv.org/abs/2606.25986}{arXiv:2606.25986}, 2026.
+\bibitem[Mehrtens et~al.(2026)]{mehrtens2026} H.~Mehrtens, F.~Buettner, O.~Stegle. Flexible intensities matter: a comprehensive re-evaluation of Hawkes processes and neural temporal point processes. \href{https://arxiv.org/abs/2611.06348}{arXiv:2611.06348}, 2026.
+\bibitem[Muni~Toke and Yoshida(2019)]{munitoke2019} I.~Muni~Toke, N.~Yoshida. Analyzing order flows in limit order books with ratios of Cox-type intensities. \emph{Quantitative Finance}, 2019. \href{https://doi.org/10.1080/14697688.2019.1637927}{doi:10.1080/14697688.2019.1637927}
+\bibitem[Nittur~Anantha and Jain(2025)]{nittur2025} A.~Nittur~Anantha, S.~Jain. Forecasting high frequency order flow imbalance using Hawkes processes. \emph{Computational Economics} 67:279--312, 2025. We read the 2024 preprint, \href{https://arxiv.org/abs/2408.03594}{arXiv:2408.03594}. \href{https://doi.org/10.1007/s10614-025-11039-3}{doi:10.1007/s10614-025-11039-3}
+\bibitem[Pandey(2026)]{pandey2026} A.~Pandey. TickSSM 3: nested multi-horizon order-flow forecasting with fused continuous-time scans. \href{https://arxiv.org/abs/2612.26164}{arXiv:2612.26164}, 2026.
+\bibitem[Sfendourakis and Muni~Toke(2020)]{sfendourakis2020} E.~Sfendourakis, I.~Muni~Toke. LOB modeling using Hawkes processes with a state-dependent factor. \emph{Market Microstructure and Liquidity}, 2020. \href{https://doi.org/10.1142/s2382626620500148}{doi:10.1142/s2382626620500148}
+\end{thebibliography}}
+\end{document}

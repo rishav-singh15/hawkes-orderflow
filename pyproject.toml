@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hawkesflow"
+version = "1.0.0"
+description = "How much Hawkes complexity is worth its latency when forecasting order flow seconds ahead?"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy", "scipy", "pandas", "pyarrow", "matplotlib", "pyyaml", "requests",
+    "numba; platform_system != 'Darwin' or platform_machine != 'x86_64'",
+    "numba==0.62.1; platform_system == 'Darwin' and platform_machine == 'x86_64'",   # the last one built for Intel Macs
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["research"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

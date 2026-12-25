@@ -1,0 +1,8 @@
+symbols: [BTCUSDT, ETHUSDT]                # BTCUSDT is primary, ETHUSDT is the replication
+pilot:      ["2026-06-01", "2026-06-07"]   # for debugging; never reported as a result
+develop:    ["2026-07-01", "2026-08-31"]   # explore freely
+validation: ["2026-09-01", "2026-09-30"]   # choose settings here
+test:       ["2026-10-01", "2026-11-30"]   # LOCKED: opened once, after the tag prereg-v1
+fresh:      ["2027-01-01", "2027-01-31"]   # did not exist when everything above was fixed; run it in February 2027
+horizon_primary_s: 5
+horizons_secondary_s: [1, 30]

@@ -1,0 +1,7 @@
+{
+ "run": "10_hardware_check",
+ "commit": "f1d200c",
+ "when": "2026-12-25T10:28:20+00:00",
+ "config": {"design": "hls/forecast.hpp", "compared_with": "FixedMultiSpeed in engine/fixed.hpp"},
+ "by_coin": {"BTCUSDT": {"day": "2026-09-08", "trades": 1457524, "outputs_that_differ": 0}, "ETHUSDT": {"day": "2026-09-11", "trades": 929745, "outputs_that_differ": 0}}
+}

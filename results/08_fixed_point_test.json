@@ -1,0 +1,9 @@
+{
+ "run": "08_fixed_point_test",
+ "commit": "2c62849",
+ "when": "2026-12-25T11:37:46+00:00",
+ "config": {"part": "test", "budget_percent": 1.0, "start": {"Z": 16, "W": 16, "D": 18, "T": 10, "Q": 16}},
+ "design": {"b4": {"Z": 6, "W": 6, "D": 6, "T": 2, "Q": 8}, "hawkes": {"Z": 6, "W": 10, "D": 8, "T": 2, "Q": 8}},
+ "percent_of_r2_lost_together": {"b4": 0.043, "hawkes": 0.386},
+ "percent_of_r2_lost_one_cut_at_a_time": null
+}

@@ -1,0 +1,20 @@
+# Chosen on the validation days by research/experiments/05_choose.py. Frozen by the git tag prereg-v1.
+days_of_history: 7
+simple:
+  model: B3:32
+  burst_gap_ms: 10
+b4:
+  model: B4:3
+  burst_gap_ms: 3
+hawkes:
+  model: H2:4
+  burst_gap_ms: 10
+B1:
+  model: B1
+  burst_gap_ms: 0
+B2:
+  model: B2:22
+  burst_gap_ms: 10
+B3:
+  model: B3:32
+  burst_gap_ms: 10

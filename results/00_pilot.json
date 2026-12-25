@@ -1,0 +1,7 @@
+{
+ "run": "00_pilot",
+ "commit": "47feb55",
+ "when": "2026-12-25T10:08:25+00:00",
+ "config": {"symbol": "BTCUSDT", "days": "2026-06-01 to 2026-06-04", "learn": "one day", "scored_days": 3},
+ "r2": {"B1 last window": 0.05846, "B2 moving rate, 1.05 s": 0.07405, "B4 multi-speed regression": 0.09122, "H2 Hawkes, five speeds": 0.07391, "H2, bursts under 10 ms merged": 0.06891}
+}
