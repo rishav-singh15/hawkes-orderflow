@@ -128,3 +128,108 @@ timing or size.
 that.
 
 **No trades and no signals in the repo.** Only daily totals. Passing on the data is not allowed.
+
+# Part 2
+
+## The question
+
+**Goal and form, apart.** A neural Hawkes process trained on the forecast differs from the classic one in two ways at once. If it wins,
+nobody knows why. So there are four models: two forms, two goals. *Cost:* twice the training.
+
+**Fake markets first.** On real trades I can see that the likelihood misleads, but not why. In a fake market I cut the orders into pieces
+myself, a few more each time, and watch the point where it flips.
+
+**Real burst sizes in the fake markets.** With sizes from a textbook formula, nothing happened to the richer model. The long tail does the
+harm.
+
+## The neural Hawkes process
+
+**The model of Mei and Eisner, 2017.** It is the natural neural twin of a Hawkes process: a rate that changes in continuous time, with
+memories that fade. Newer ones with attention look at the whole past for every forecast, and that rules them out when every nanosecond
+counts.
+
+**JAX for training, C++ for running.** Training goes through about 80 million trades per network, one after the other. JAX compiles that
+whole loop, with its derivatives, so Python is not asked at every trade. The trained network then runs in C++, so the code that is scored is
+also the code that is timed. A test holds the two together.
+
+**Three changes to the start of the training, all about time scales** (`neural.py` lists them). Trades are microseconds to minutes apart.
+With the usual random start all cells begin at similar speeds, and learning to be a thousand times slower takes forever.
+
+**The likelihood network has the size and the training of the forecast network.** Only the goal differs. I could have tuned it separately,
+but then a difference between the two would have had two explanations again.
+
+**Asking the likelihood network for its own forecast takes a simulation.** There is no formula for it. From every step it plays the next
+five seconds 32 times, and I average its rates and not its trades, which is less noisy.
+
+**The 32 futures come in two halves.** What still differs between the halves can only be noise, and this gives the share of the forecast
+that is real. The fair comparison is with a network that had endless futures, so its R² is divided by that share. Ten times more futures
+would do the same job, in half a day of computing.
+
+## The rivals
+
+**Three, and not more: a small network, boosted trees, a GRU.** One that looks at the same memories without any idea of order, one that is
+hard to beat on tables, and one that reads the raw sequence. More would have been a contest and not an experiment.
+
+**Six settings for each, chosen on September by the rule of Part 1.** Whoever gets more tries looks better. *Cost:* six is few. A specialist
+would get a bit more out of each.
+
+**Networks learn once a month from 62 days, lines every day from 7.** A network needs more data and cannot be retrained every night on two
+cores. To be sure that this difference is not the story, the regression also runs with the schedule of the networks.
+
+**In every pass, half of the data have buys and sells swapped.** The market has no favourite side, and this doubles what there is to learn
+from.
+
+**Three training runs per network, and I report the average.** One run can be lucky.
+
+**All models still go through the same final straight line.** So a network cannot win or lose because of its scale.
+
+**The clock runs three times, and the fastest run counts.** The machine is shared, and when its neighbours are busy a network takes half as
+long again. Noise can only add time. All three runs are in the result file.
+
+**A rival's engine gets the same care as mine.** The small network was twice as slow as it had to be, and only because of my code (log, entry
+22). A race is worth nothing if one side runs in bad shoes.
+
+## The damped regression
+
+**A formula instead of a smaller network.** The GRU, which only sees counts per second, did about as well as the neural Hawkes process,
+which sees every microsecond. So whatever they knew had to be simple. I tried one idea at a time on August until a straight line could say
+about half of it.
+
+**The weight is 1 / (1 + r).** Logarithms of the trades per second did nearly as well. But they need a clock that cuts time into seconds.
+This one updates with every trade, like everything else in the engine, and r is just one more fading memory.
+
+**r₀ = 1, and not what the likelihood would choose.** The same weight, 1/(1 + r/r₀), is the chance that a Hawkes model gives to "this trade
+is new and no echo" (`why.md`). It would be elegant to take r₀ from the likelihood too. I tried, and the forecast got worse. 1 is not tuned.
+It is the first number I tried, and 2 did no better.
+
+**The curve was not improved, although it can be.** When the data may draw the weight themselves, the four-second memory wants to count the
+first few trades in full, and the one-minute memory drops them faster than 1/(1+r). Two curves would gain two or three percent. One curve is
+easier to remember, to build and to defend.
+
+**Differences next to ratios.** A ratio says which side leads. A difference also says how much is behind it. Differences alone do almost as
+well and need no division, and a division is the slowest thing on a chip.
+
+## October and November again
+
+**These days are open now, and I say so everywhere.** Part 1 opened them, and I know how its models did. No setting of a new model was
+chosen there, but the *questions* of Part 2 come from Part 1, and that is a weaker kind of evidence than a locked test. So February 2027
+decides.
+
+**February and not January.** January is already promised to the models of Part 1. If the new ones were scored on it too, somebody could ask
+which plan came first. And the new networks may learn from January, as long as nobody forecasts it with them.
+
+## The chip
+
+**Lattice ECP5 and open tools.** Vitis does not run on the machines I have. Yosys and nextpnr do, they install with pip, and they support
+the ECP5 well. *Cost:* it is an older and slower chip than what a trading firm would buy. So the comparison between my two circuits is worth
+more than the nanoseconds.
+
+**The chip gets the cheapest damped regression**, two memories and only the differences. The full one gains another 5% on September, but it
+needs four dividers.
+
+**Verilog by hand.** Two pages for each circuit. Every step fits into one clock cycle, and one can see which one is slow.
+
+**Checked three times:** before synthesis on made-up trades, before synthesis on 2.4 million real ones, and after synthesis as a net of
+lookup tables. Every output has to equal the C++ engine, bit for bit.
+
+**Five placements, and the median.** Placement starts from random numbers, and the clock speed moves by a few percent with them.

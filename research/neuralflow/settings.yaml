@@ -1,0 +1,22 @@
+# Chosen on September 2026 by research/experiments/13_settings.py. Fixed by the git tag prereg-v2.
+damped:
+  powers:
+  - 19
+  - 21
+  - 23
+  - 26
+  fast: 18
+  ratios: true
+net:
+  inputs: damped
+  H: 16
+trees:
+  inputs: damped
+  leaves: 16
+  trees: 600
+gru:
+  D: 32
+  lr: 0.01
+neural:
+  D: 32
+  passes: 3

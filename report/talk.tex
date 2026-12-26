@@ -1,0 +1,123 @@
+% Ten minutes, twelve slides. What to say is in talk_notes.md.   To build it, run this twice inside report/:  pdflatex talk.tex
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,booktabs}
+\graphicspath{{results/figures/}{../results/figures/}}
+\definecolor{ink}{HTML}{1F3A5F}
+\setbeamercolor{frametitle}{fg=ink}\setbeamercolor{title}{fg=ink}\setbeamercolor{itemize item}{fg=ink}\setbeamercolor{normal text}{fg=black!85}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}\setbeamerfont{title}{size=\huge,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}\setbeamertemplate{itemize item}{\small$\bullet$}
+\setbeamertemplate{footline}{\hfill\color{black!45}\scriptsize\insertframenumber\hspace{3mm}\vspace{2mm}}
+\setbeamersize{text margin left=9mm,text margin right=9mm}
+\newcommand{\say}[1]{{\color{ink}\bfseries #1}}
+\newcommand{\pic}[2][]{\begin{center}\includegraphics[width=#1\linewidth]{#2}\end{center}}
+\title{Good likelihood, poor forecast}
+\subtitle{What a neural Hawkes process taught a straight line about order flow}
+\author{Rishav Singh}
+\date{github.com/rishav-singh15/hawkes-orderflow}
+\begin{document}
+\begin{frame}[plain]\titlepage\end{frame}
+\begin{frame}{The job}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}\setlength\itemsep{9pt}
+\item Every trade says who was in a hurry: a buyer or a seller.
+\item Every five seconds: \say{who will lead over the next five?}
+\item Bitcoin and Ether on Binance, 150 million trades.
+\item Judged on days the model has not seen.
+\item And the forecast has to be ready in nanoseconds.
+\end{itemize}
+\end{column}
+\begin{column}{0.46\textwidth}
+\pic[1.0]{11_a_burst}\par\vspace{-2mm}{\centering\scriptsize\color{black!55}Made-up trades from one of my fake markets\par}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Part 1 ended with something odd}
+\pic[0.82]{3_likelihood_against_forecast}
+\begin{center}The Hawkes model that \say{describes} the trades best \say{forecasts} them worst.\end{center}
+\end{frame}
+
+\begin{frame}{Why? Two different averages}
+\begin{center}\vspace{4mm}
+{\Large The likelihood is an average over \say{trades}.\\[3mm] A forecast is an average over \say{time}.}\\[8mm]
+A burst of 30 trades within 10 milliseconds\\[1mm]
+counts 30 times in the first, and hardly at all in the second.\\[8mm]
+\small Gain of a millisecond memory, per trade: $\displaystyle G(q)=q\Bigl[\ln\frac{2q}{\Lambda\delta}-1\Bigr]+(1-q)\ln(1-q)$\\[1mm]
+\footnotesize $q$: share of trades that belong to a split order \quad $\Lambda$: trades per second \quad $\delta$: time between two pieces
+\end{center}
+\end{frame}
+
+\begin{frame}{In fake markets I can see it flip}
+\pic[0.92]{7_fake_markets}
+\begin{center}\small Formula: at 5.6\% split pieces. Fake markets: at 4.4\%. Real Bitcoin: a third of all trades.\end{center}
+\end{frame}
+
+\begin{frame}{Two faults, so two by two}
+\pic[0.92]{8_two_by_two}
+\begin{center}\small The right goal: $+$25\% on Bitcoin, $+$49\% on Ether. The right form: $+$30\% and $+$52\%.\\Without the bursts, the goal hardly matters.\end{center}
+\end{frame}
+
+\begin{frame}{The usual machine learning models, with a clock running}
+\pic[0.94]{10_accuracy_against_time}
+\begin{center}\small Neural Hawkes against the regression of Part 1: 29\% and 33\% better, and 18 times as long.\end{center}
+\end{frame}
+
+\begin{frame}{So what do the networks know?}
+\begin{itemize}\setlength\itemsep{10pt}
+\item \say{Not a clever mix of my memories.} Trees and a small network may mix them any way they like, and gain 7\% on Bitcoin and nothing on Ether.
+\item \say{Not the microseconds.} A GRU sees only counts per second and does just as well.
+\item \say{So it has to be how trades are counted.} I asked the network: what if a burst of $n$ trades came right now?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The network's answer}
+\pic[0.98]{9_inside_the_box}
+\begin{center}\small Three to five trades move it most. After that, more trades say less.\end{center}
+\end{frame}
+
+\begin{frame}{Half of it fits into one line}
+\begin{center}\vspace{2mm}
+A trade counts \quad{\Large $\displaystyle\frac{1}{1+r}$}\quad where $r$ = trades that its own side has just made\\[4mm]
+{\small That is the chance a Hawkes model gives to ``this trade is a new decision, and no echo''.}\\[4mm]
+{\footnotesize Then a straight line on four fading memories: who leads, $(b-s)/(b+s)$, and by how much, $b-s$.}\\[7mm]
+\begin{tabular}{lcccc}
+\toprule
+$R^2$ on 61 open days & regression of Part 1 & \say{damped} & GRU & neural Hawkes\\
+\midrule
+Bitcoin & 0.1133 & \say{0.1330} & 0.1449 & 0.1461\\
+Ether & 0.0573 & \say{0.0665} & 0.0765 & 0.0761\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{As a circuit}
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Lattice ECP5, open tools & regression of Part 1 & damped, no division\\
+\midrule
+Clock cycles & 12 & \say{7}\\
+From a trade to its forecast & 86\,ns & \say{48\,ns}\\
+Lookup tables & 2,361 & \say{1,260}\\
+Multipliers & 15 & \say{7}\\
+\bottomrule
+\end{tabular}\\[8mm]
+\small The better forecaster is the smaller and faster circuit.\\
+Equal to the C++ engine, bit for bit, on 2.4 million real trades. Not yet on a board.
+\end{center}
+\end{frame}
+
+\begin{frame}{What I would not bet on yet}
+\begin{itemize}\setlength\itemsep{9pt}
+\item October and November were open days. \say{The clean test is February 2027.} Plan and code are fixed in the repo before it starts.
+\item One exchange, two coins, half a year. No fees, no spread, no queue.
+\item I can write down about half of what the networks know. The other half I cannot.
+\end{itemize}
+\vspace{6mm}
+\begin{center}{\large\color{ink}\bfseries The network showed me where to look. A formula keeps half of it.}\end{center}
+\end{frame}
+\end{document}

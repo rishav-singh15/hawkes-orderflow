@@ -13,3 +13,7 @@ hls/build/
 report/*.aux
 report/*.log
 report/*.out
+chip/build/
+report/*.nav
+report/*.snm
+report/*.toc

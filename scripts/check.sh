@@ -2,12 +2,12 @@
 # Does this project work on this computer? run it once after unzipping:   bash scripts/check.sh
 #   1. finds a Python that is new enough, and a C++ compiler
 #   2. installs everything into .venv, inside this folder
-#   3. runs the tests, the hardware check and one small run on real trades, and compares it with my numbers
-# Downloads about 300 MB and takes about 1 GB of disk, all inside this folder.
+#   3. runs the tests of both parts, the hardware check and one small run on real trades, and compares it with my numbers
+# Downloads about 500 MB and takes about 1.5 GB of disk, all inside this folder.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PY=""
+export PYTHONPATH="$PWD/research"; PY=""
 for p in python3.13 python3.12 python3.11 python3.10 python3.14 python3; do
     if command -v "$p" >/dev/null && "$p" -c 'import sys; sys.exit(not (3, 10) <= sys.version_info[:2] <= (3, 14))' 2>/dev/null; then PY=$p; break; fi
 done
@@ -21,10 +21,11 @@ fi
 
 echo "== 1/5  $($PY --version), $(c++ --version | head -1)"
 [ -d .venv ] || "$PY" -m venv .venv
-echo "== 2/5  installing (a minute or two)"
+echo "== 2/5  installing (two or three minutes)"
 .venv/bin/python -m pip install -q --upgrade pip
-.venv/bin/python -m pip install -q -e ".[dev]"
-echo "== 3/5  tests (a minute or two)"
+.venv/bin/python -m pip install -q -e ".[dev,part2,chip]" || {
+    echo "Something that only Part 2 needs is not made for this computer. Its tests will be skipped."; .venv/bin/python -m pip install -q -e ".[dev]"; }
+echo "== 3/5  tests (three to five minutes)"
 .venv/bin/python -m pytest -q
 echo "== 4/5  hardware function against the reference engine"
 bash hls/csim.sh

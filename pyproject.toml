@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hawkesflow"
-version = "1.0.0"
+version = "2.0.0"
 description = "How much Hawkes complexity is worth its latency when forecasting order flow seconds ahead?"
 requires-python = ">=3.10"
 dependencies = [
@@ -15,6 +15,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+part2 = ["scikit-learn", "jax; platform_system != 'Darwin' or platform_machine != 'x86_64'"]        # the networks. JAX is no longer built for Intel Macs
+chip = ["yowasp-yosys", "yowasp-nextpnr-ecp5"]                                                      # synthesis, placement and routing
 
 [tool.setuptools.packages.find]
 where = ["research"]

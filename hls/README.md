@@ -2,6 +2,9 @@
 
 **In one line: the arithmetic is ready, the timing is unknown.** Nothing here was synthesised, and nothing ran on a board.
 
+**Since then** the same regression has been written in Verilog and gone through synthesis, placement and routing with open tools: 86 ns on a small Lattice chip. That is in
+[chip/](../chip/README.md). The rest of this page is as Part 1 left it.
+
 `forecast.cpp` is the recommended model, the regression with three memories, as one hardware function. A trade goes in (microseconds since
 the last one, buy or sell), a forecast comes out.
 

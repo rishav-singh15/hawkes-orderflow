@@ -1,0 +1,464 @@
+% To build it, run this three times inside report/:  pdflatex paper2.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,graphicx,booktabs,caption,enumitem,xcolor}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks,allcolors=blue!45!black]{hyperref}
+\hypersetup{pdftitle={Good Likelihood, Poor Forecast},pdfauthor={Rishav Singh}}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=1pt,topsep=3pt}
+\graphicspath{{results/figures/}{../results/figures/}}   % works from the main folder and from report/
+\setlength{\parskip}{2pt}
+\setlength{\bibsep}{2pt}
+
+\title{\vspace{-1.6cm}Good Likelihood, Poor Forecast\\[4pt]\large What a neural Hawkes process taught a straight line about order flow}
+\author{Rishav Singh\thanks{Code, plan, log and results: \url{https://github.com/rishav-singh15/hawkes-orderflow}. This is the second part of that project. The trades
+come from Binance Vision under CC BY-NC-SA 4.0, so this text and its figures carry the same licence.}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent A model can describe a market better and forecast it worse. We ask when that happens and what it costs to fix it. The task is the
+balance of buys and sells over the next five seconds, for Bitcoin and Ether on Binance spot. The reason is simple: the likelihood is an
+average over trades, and a forecast is an average over time. A burst of split orders counts a lot in the first and hardly at all in the
+second. In fake markets, where we know the truth, the likelihood lets go of the useful memory as soon as 4.4\% of the trades are later
+pieces of split orders. In the real data it is a third to a half. On 61 days of real trades we cross two forms, a classic and a neural
+Hawkes process, with two goals, the likelihood and the forecast. Goal and form are separate faults of about equal size. Training on the
+likelihood costs a fifth of the forecast's $R^2$ on Bitcoin and a third on Ether, for both forms, and nearly nothing once each burst counts
+once. The neural process that is trained on the forecast beats our earlier regression by 29\% and 33\%, in 578\,ns per
+trade instead of 32. We open it and find that about half of its lead is a way of counting: a trade counts $1/(1+r)$ when $r$ trades
+of its own side stand just before it. That fits into a regression that takes 42\,ns. In its cheapest form it is a circuit without
+a divider, 48\,ns from a trade to its forecast. The 61 days were not locked. A locked test on February 2027 is planned.
+\end{abstract}
+
+\section{The question}
+
+In the first part of this project \citep{singh2026} a Hawkes process with the best likelihood gave a poor forecast. We asked it for the
+balance of buys and sells over the next five seconds, on Bitcoin and Ether. Left to its likelihood, it chose a memory of a few milliseconds,
+and its forecast was worth nothing. We repaired it by counting each burst of trades once. In the end a plain regression on fading trade
+counts did as well, in less time.
+
+That left the more interesting question open. A better description of the data led to a worse forecast. Why? Is a Hawkes process too simple,
+or was it trained for the wrong thing? And what would a model that is free of both faults be worth, if every forecast has to be ready within
+nanoseconds of a trade? So here we ask:
+
+\begin{quote}\emph{When does a model that describes the market better forecast it worse, and what does fixing that cost in nanoseconds?}\end{quote}
+
+We go in four steps. First with pencil and paper, and in fake markets where the truth is known: how many split orders does it take before
+the likelihood misleads? Then a two-by-two on real trades: a classic and a neural Hawkes process, each trained once on the likelihood and
+once on the forecast. Then a race against the usual machine learning models, with a clock running. And then, since the networks won, we open
+them and look at what they know. It turned out to be short enough to write down.
+
+\section{What others have done}
+
+\paragraph{Neural Hawkes processes.} \citet{mei2017} let a recurrent network decide how strongly each event pushes the next ones. One of
+their datasets holds the buys and sells of a stock. They beat an earlier network at guessing the type of the next event, but not
+consistently at guessing its time. \citet{shi2022} bring the idea to order books, on five days of three stocks. Both predict the next event,
+not the next seconds, and we found no time per forecast in either.
+
+\paragraph{What decides the likelihood.} In a large comparison \citet{bosser2023} notice that in many datasets events come in packs, and
+that a model needs to change its rate very quickly between two of them to reach a good likelihood. \citet{lee2026} finds the same disease in
+the US quote feed: a component of the Hawkes kernel below a millisecond comes from how the feed is put together, and it goes away when the
+events are defined more carefully. That paper asks what the fitted numbers mean. We ask what they are worth for a forecast.
+
+\paragraph{Training for what you want.} \citet{xia2011} argue that one-step fitting is only best when the model is right, and that a wrong
+model should be fitted on several steps ahead. \citet{marcellino2006} are the warning against taking this for granted. On 171 economic
+series, fitting one step and rolling forward usually beats fitting the far step directly. \citet{deshpande2021} add a model of counts to a
+neural point process and get much better long forecasts, but there the form and the goal change together. Our two-by-two takes them apart.
+
+\paragraph{Not every event counts the same.} \citet{nittur2025b} drop short-lived orders before they measure the imbalance of an order book,
+and it then goes along better with the price. They look at three days, and not ahead. We keep every trade, let some count less, and
+forecast.
+
+\paragraph{Old models that hold.} On earthquakes, none of five neural point processes beats the classic model once the data are cleaned
+\citep{stockman2026}. We were ready for that answer here too.
+
+We found no paper that asks our question on trades. That is a statement about our search, not a proof.
+
+\section{Why the likelihood loves bursts}\label{sec:why}
+
+Cut time into tiny pieces. A model with rate $\lambda(t)$ expects a trade in a piece of length $dt$ with probability $\lambda(t)\,dt$.
+Multiply over all pieces and take the logarithm, and the likelihood pays for a high rate when a trade comes and fines a high rate at all
+other times:
+\begin{equation}
+\ln L=\sum_i \ln\lambda(t_i)-\int_0^T\lambda(t)\,dt .
+\end{equation}
+
+Now let a share $q$ of all trades be later pieces of split orders, each about $\delta$ after the one before. Trades come at $\Lambda$ per
+second, half of them buys. Give the model a single memory as short as $\delta$. When a piece arrives, the rate stands near $q/\delta$
+instead of $\Lambda/2$. All other trades have to make do with a base rate that is lower by the factor $1-q$. Per trade, the likelihood gains
+\begin{equation}\label{eq:gain}
+G(q)=q\left[\ln\frac{2q}{\Lambda\delta}-1\right]+(1-q)\ln(1-q).
+\end{equation}
+
+What counts is the ratio of two clocks, the time between trades and the time between pieces. With three trades per second and pieces one
+millisecond apart it is about 300, so every piece explained is worth two nats or more. Everything that a memory of four seconds knows about
+the market is worth 0.09 nats per trade in our fake markets, as long as nobody splits an order. So the likelihood drops the useful memory as
+soon as $G(q)>0.09$, which happens at $q=5.6\%$.
+
+The forecast does not follow, because the two are different averages. \emph{The likelihood is an average over trades, and a forecast is an
+average over time.} A burst of thirty pieces counts thirty times in the first. In the second it hardly counts: at three trades per second, a
+memory of one millisecond is empty 99.7\% of the time, and whoever asks it at a random moment gets no answer.
+
+\section{Where it flips}\label{sec:fake}
+
+In a fake market we can check this against the truth. Decisions to trade come from a Hawkes process with memories of 4 and 67 seconds, with
+numbers taken from real Bitcoin days. Then a share of the decisions is cut into pieces about a millisecond apart, with the burst sizes of
+the real data, and nobody tells the model which trades belong together. We raise that share in twelve steps, with ten markets of two days
+for each. Models are fitted on the first day and forecast the second.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\linewidth]{7_fake_markets}
+\caption{Fake markets. Left: the forecast, as more trades become later pieces of split orders. Right: the reason. What a short memory gains in likelihood grows with every
+piece, and much faster than what a long one gains. The dashed line marks where the two cross.}
+\label{fig:fake}
+\end{figure}
+
+Figure~\ref{fig:fake} shows a cliff. With few pieces the likelihood picks the true memory of 4.2 seconds, and nothing does better. At 4.4\%
+it changes its mind and prefers a memory of one or two milliseconds, and the $R^2$ falls to 0.001. Equation~(\ref{eq:gain}) had said 5.6\%.
+It has to be a little late, because it leaves out that a piece is also pushed by the pieces before the last one. In the real data about a
+third of the Bitcoin trades and half of the Ether trades are pieces, far beyond the cliff.
+
+There are two ways to repair this, and they do not repair the same thing.
+
+\emph{Change the goal.} Take the same model and choose the weights that forecast best. It then never falls for the short memory. But when
+half of all trades are pieces, its $R^2$ is 0.097, and someone who knows the true process gets 0.148. Five memories in place of one do not
+change that. They only keep the likelihood from collapsing, to 0.086.
+
+\emph{Change the data.} Count each burst once and keep the likelihood. That gives 0.147, nearly everything there is.
+
+So there are two separate faults. The wrong \emph{goal} makes the model look at the wrong memory. The wrong \emph{form} is still there after
+that: a Hawkes process gives each of thirty pieces the same push, although thirty pieces of one decision do not bring thirty times as many
+followers.
+
+\section{Two forms, two goals}\label{sec:two}
+
+On real trades the truth is not known, but form and goal can still be taken apart. We need four models: a classic and a neural Hawkes
+process, each trained once on the likelihood and once on the forecast.
+
+\paragraph{The task} is that of the first part. Every five seconds a model says how far buys will lead over the next five seconds,
+$(b-s)/(b+s)$, with every trade counted, on Binance spot for Bitcoin and Ether. Each model's signal goes through a straight line that is
+fitted on the last seven days. The score is $R^2$ against a constant. Tests resample blocks of five days, and we call a gain \emph{worth it}
+if its $p$-value is below 0.05 after Holm's correction and it is at least 10\% of the rival's $R^2$.
+
+\paragraph{The days.} We explored on July and August 2026, and September chose the settings, out of six for every kind of model. The results
+here are for October and November, 61 days. \emph{These days are not locked any more.} The first part has opened them, and we know how its
+models did there. No setting of a new model was chosen on them. Still, this is weaker evidence than a locked test, and
+Section~\ref{sec:next} says what will settle it.
+
+\paragraph{The classic model} has five memories from 1\,ms to 67\,s. For the likelihood it is fitted every day on the day before. For the
+forecast we take the same formula and search for the weights with the smallest squared error over the last seven days.
+
+\paragraph{The neural model} is the continuous-time LSTM of \citet{mei2017} with 32 cells. Each cell holds a number that fades towards a
+target between trades, at a speed that the network chooses again at every trade. For the likelihood it learns to give high rates where
+trades come. For the forecast one line reads the 32 cells every five seconds, and the squared error is the goal. Size, start and number of
+passes are the same for both. The network learns once a month from the 62 days before it, about 24 to 33 million trades per coin, and in
+every pass half of the data have buys and sells swapped, because the market has no favourite side.
+
+A network that is trained on the likelihood has no formula for the next five seconds. So we ask it the honest way: from every step it plays
+the next five seconds 32 times, and we average the rates it goes through. That leaves some noise, which is the fault of our simulation and
+not of the network. So the 32 futures come in two halves. How well the halves agree tells which share of the forecast is real, and dividing
+the $R^2$ by that share gives what endless futures would score. We report both numbers and compare with the second one. As another reading,
+we give the network's 32 cells to the straight line.
+\paragraph{The result} is in Table~\ref{tab:two} and Figure~\ref{fig:two}. We take three things from it.
+
+\begin{table}[t]
+\centering\small
+\caption{Two forms, two goals. $R^2$ on October and November 2026, 61 days. The forecast of the likelihood network comes from a simulation. Its numbers are without the noise of that simulation. With it they are 0.1014, 0.0417,
+0.1164 and 0.0595.}\label{tab:two}
+\begin{tabular}{llcccc}
+\toprule
+ & & \multicolumn{2}{c}{Every trade counts} & \multicolumn{2}{c}{Every burst counts once}\\
+Model & Trained on & Bitcoin & Ether & Bitcoin & Ether\\
+\midrule
+Classic Hawkes & likelihood & 0.0893 & 0.0343 & 0.1118 & 0.0575\\
+ & forecast & 0.1119 & 0.0510 & 0.1155 & 0.0591\\
+Neural Hawkes & likelihood & 0.1166 & 0.0519 & 0.1218 & 0.0660\\
+ & forecast & \textbf{0.1472} & \textbf{0.0757} & 0.1254 & 0.0700\\
+\midrule
+\multicolumn{2}{l}{Regression of Part 1, bursts under 3\,ms once} & & & 0.1133 & 0.0573\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering\includegraphics[width=0.94\linewidth]{8_two_by_two}
+\caption{The same numbers as a picture. A line that rises says that the goal matters. A gap between two lines says that the form matters. With every burst counted once (dashed) the lines are nearly flat.}
+\label{fig:two}
+\end{figure}
+
+\emph{The two faults are separate, and equally large.} Training on the forecast improves the classic model by 25\% on Bitcoin and
+the neural one by 26\%. On Ether it is 49\% and 46\%. The freer form brings 30\% and 32\%
+on Bitcoin, 52\% and 48\% on Ether. Neither can do the work of the other. Turned around, it fits into one sentence:
+\emph{describing the trades as well as possible costs a fifth of the forecast on Bitcoin and a third on Ether, for the stiff model and for
+the free one alike.} Nor is the forecast hidden inside the likelihood network, waiting to be read out: its 32 cells, given to the straight
+line, reach only 0.1006 and 0.0466. It does not remember what a forecast needs.
+
+\emph{It is the bursts.} When every burst counts once, the goal hardly matters any more. It then brings 3\% and 3\% on
+Bitcoin, 3\% and 6\% on Ether. That is what Section~\ref{sec:why} says: take the pieces away, and there is nothing left that
+could distract the likelihood.
+
+\emph{But merging has a price.} The best model of all gets worse by it, 15\% on Bitcoin and 8\% on Ether. The size of a
+burst is a message, and merging deletes it. Only a model without the two faults can read it.
+
+All these gains from the goal and from the form, with every trade counted, are clear ($p\le0.0014$ after correction). One thing surprised
+us: the neural network is hardly better than the classic model at \emph{describing} the trades of a new day. It gains 0.05 nats per
+trade on Bitcoin and nothing worth naming on Ether. It learned once a month, and the classic model is fitted anew every night. And asking
+the likelihood network for one forecast takes 3 milliseconds, because it has to play 32 futures. Its twin answers in 578
+nanoseconds.
+
+\section{A race with a clock}\label{sec:race}
+
+The neural Hawkes process that is trained on the forecast is 29\% better than our old regression on Bitcoin and 33\% better on
+Ether, and it wins on each of the 61 days. Is that worth its time? We let it run against the regression and against three models that a
+practitioner would try: a small neural network and boosted trees, which see fading memories, and a GRU, which reads the number of buys and
+sells of every second. Each family had six settings to choose from in September, and the networks count with the average of three training
+runs (Appendix~\ref{app:nets}).
+
+All engines are written in C++, and each one has to give the forecasts that Python gives before it is timed. The clock runs from a trade to
+the new forecast. Every trade waits for the one before, on one core of a cloud machine (Intel Xeon, 2.1\,GHz). The machine is shared, so the
+clock runs three times and the fastest run counts. Table~\ref{tab:race} and Figure~\ref{fig:race} also show the \emph{damped regression},
+which comes out of the next section.
+
+\begin{table}[t]
+\centering\small
+\caption{A race with a clock. $R^2$ on October and November 2026, and the time from a trade to the new forecast on the busiest Bitcoin day of September, 1.46 million trades.}\label{tab:race}
+\begin{tabular}{lccc}
+\toprule
+ & Bitcoin & Ether & ns per trade\\
+\midrule
+Regression of Part 1 & 0.1133 & 0.0573 & 32\\
+Damped regression, differences only & 0.1245 & 0.0605 & 24\\
+Damped regression, ratios and differences & 0.1330 & 0.0665 & 42\\
+Small network & 0.1335 & 0.0687 & 127\\
+Boosted trees & 0.1357 & 0.0702 & 4,844\\
+GRU & 0.1449 & 0.0765 & 226\\
+Neural Hawkes process & 0.1461 & 0.0761 & 578\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering\includegraphics[width=0.94\linewidth]{10_accuracy_against_time}
+\caption{Accuracy against time. Every big step to the right is ten times slower. The small faint marks are the simple baselines and Hawkes models of the first part.}
+\label{fig:race}
+\end{figure}
+
+The two models that keep a memory of their own lead, and they tie. The GRU does without microseconds, loses nothing by it, and needs less
+than half the time. The small network and the trees gain less. They could choose between the memories of the first part and the damped ones
+of the next section, took the damped ones, and add little to what the straight line makes of them. It is not the schedule either: the
+networks learn once a month and the regression every day, but if the regression has to learn once a month too, it loses only
+about 1\%.
+
+In the first part we fixed a rule: a slower model has to gain 10\% to be worth its time. Against the damped regression the neural Hawkes
+process gains 9.8\% on Bitcoin and 14.5\% on Ether. On the main market it misses the line by a hair, and we will not move the
+line now.
+
+\section{Opening the box}\label{sec:box}
+
+So the networks know something that the regression does not. We went back to August to find out what it is.
+
+It is not a clever mix of the old memories. In August the small network and the trees saw all seven of the first part and could bend and
+combine them in any way. They gained 7\% on Bitcoin and nothing on Ether, and the neural Hawkes process 22\% on both. It does not sit in the
+microseconds either: the GRU only gets the number of buys and sells per second. What is left is the \emph{counting}. So we gave a straight
+line one idea after the other (Table~\ref{tab:count}).
+
+\begin{table}[t]
+\centering\small
+\caption{Four ways to count trades, and what the straight line gets to see of the four memories. $R^2$ on August.}\label{tab:count}
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{Bitcoin} & \multicolumn{3}{c}{Ether}\\
+ & ratios & differences & both & ratios & differences & both\\
+\midrule
+Every trade counts 1 & 0.112 & 0.044 & 0.113 & 0.048 & $-0.002$ & 0.047\\
+Every burst counts 1 & 0.116 & 0.087 & 0.121 & 0.057 & 0.037 & 0.058\\
+Logarithm of the trades per second & 0.118 & 0.118 & 0.129 & 0.058 & 0.051 & 0.060\\
+A trade counts $1/(1+r)$ & 0.117 & 0.126 & \textbf{0.132} & 0.059 & 0.059 & \textbf{0.063}\\
+\midrule
+Neural Hawkes process & & & 0.142 & & & 0.070\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two ideas work, and they help each other. \emph{A trade says less when its own side has just traded.} We give it the weight
+\begin{equation}
+\frac{1}{1+r},\qquad r=\sum_{\text{earlier trades } j \text{ of the same side}} 2^{-(t-t_j)/0.26\,\mathrm{s}},
+\end{equation}
+so in a quick burst the second trade counts one half, the third one third, and so on. \emph{And an imbalance says more when more trades
+stand behind it.} So the line does not only see the ratio $(b-s)/(b+s)$ of each memory, but also the difference $b-s$. We call this the
+\emph{damped regression}. On August it gets 61\% of the way from the regression to the neural Hawkes process on Bitcoin, and 42\% on Ether.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\linewidth]{9_inside_the_box}
+\caption{Left and middle: how far a burst of $n$ trades on one side moves the forecast, on average over 2,000 random moments. Right: what a trade is worth when $r$ trades
+of its side came just before it. The points are drawn by the data, for a memory of 4 and one of 67 seconds, and scaled so that the first one lies on the line $1/(1+r)$.}
+\label{fig:box}
+\end{figure}
+
+We also asked the network itself. At random moments we slip in a burst of $n$ trades on one side and look how far the forecast moves
+(Figure~\ref{fig:box}). For the regression that counts every trade, every new piece pushes the forecast further. When each burst counts
+once, one trade and a hundred are the same. The network does neither. Its forecast climbs quickly for the first three to five trades, and
+then it comes down again: a hundred trades move it about as far as three on Bitcoin, and less far than two on Ether. Nobody has told it that
+split orders exist.
+
+\paragraph{The formula has a meaning.} In a Hawkes process with a base rate $\mu$ and one short memory, the rate at a trade is
+$\mu+\alpha\beta r$, and only the part $\mu$ of it does not come from the trades before. So the chance that the trade is a new decision, and
+no echo, is
+\begin{equation}
+\frac{\mu}{\mu+\alpha\beta r}=\frac{1}{1+r/r_0}.
+\end{equation}
+Seismologists tell shocks from aftershocks in this way \citep{zhuang2002}. A trade counts as much as it is likely to be new. But when the
+likelihood may choose $r_0$ as well, it takes 0.36 for Bitcoin and 0.18 for Ether instead of 1, and the $R^2$ falls to 0.111
+and 0.054. It is the same disease once more. The Hawkes model gives the shape, and the forecast has to give the number.
+
+\paragraph{Is it the right curve?} We sorted the trades into seven groups by $r$ and let the straight line decide what a trade of each group
+is worth. For a memory of four seconds the first few trades count nearly in full, and then the value drops. For a memory of a minute it
+drops from the second trade on. Our formula runs between the two, and the free curves gain only 2 to 3\% over it. What it does not have
+is the \emph{fall} after five trades. We tried several formulas with a flat top and a plain cut-off, and on the average of both coins none
+was better. So a part of what the networks know is now a formula, and a part is still inside the box.
+
+The formula has an older cousin. On three European stocks, the price moves with the \emph{logarithm} of a trade's volume
+\citep{potters2003}. A quick burst of $n$ trades counts $1+\frac12+\dots+\frac1n$ here, and that grows like a logarithm too. And if large
+orders are cut into pieces, that alone is enough to explain why buys follow buys for so long \citep{lillo2005}. So what we took out of the
+network is probably not a new law. It looks like an old one, in a place where we had not used it.
+
+\section{On a chip}\label{sec:chip}
+
+The first part ended with a hardware function that had never been through a synthesis tool. Now we have written both regressions in Verilog
+and sent them through open tools, Yosys and nextpnr \citep{shah2019}, for a Lattice ECP5. For the damped regression we took its cheapest
+form: two memories, and only the differences. Then nothing has to be divided but $1/(1+r)$, and that is a table with eight entries and a
+shift.
+
+\begin{table}[t]
+\centering\small
+\caption{Two models as circuits on a Lattice ECP5-45F, speed grade 8, median of five placements.}\label{tab:chip}
+\begin{tabular}{lcc}
+\toprule
+ & Regression of Part 1 & Damped, differences only\\
+\midrule
+Clock cycles from a trade to its forecast & 12 & 7\\
+Clock & 140\,MHz & 147\,MHz\\
+\textbf{Time} & \textbf{86\,ns} & \textbf{48\,ns}\\
+Lookup tables, flip-flops, multipliers & 2,361, 1,022, 15 & 1,260, 498, 7\\
+$R^2$ on September, average of both coins & 0.089 & 0.098\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The better forecaster is the smaller and faster circuit (Table~\ref{tab:chip}). A divider works its answer out bit by bit, like long
+division on paper, and the old regression needs three. The number of bits was chosen on September: 9 behind the point for a memory, 10 for a
+weight, and 16 clock ticks per half-life. Together this costs 0.6\% of the $R^2$.
+
+We compared every output with the whole-number engine in C++: on 200,000 made-up trades, on 2.4 million real ones, and on the net of lookup
+tables that comes out of synthesis. None differs. Nothing ran on a board. This chip family is from 2014, and a CPU needs less time for the
+same formula. But the CPU's time starts when the trade has already come through the network card and the operating system. A chip can sit on
+the cable. We have no numbers for either way in, and do not claim a winner.
+
+\section{The test to come}\label{sec:next}
+
+October and November were open days, so there is a second plan. It is fixed by a git tag before 1 February 2027. In March it runs once, on
+28 days that do not exist as we write this. Three comparisons count: the damped against the old regression, the neural Hawkes process
+against the damped regression, and forecast training against likelihood training. On Bitcoin, 28 days should be enough to notice a true gain
+of about 10\% in the first and the third, and of 5\% in the second, eight times out of ten.
+
+We expect the first and the third to hold clearly. The second one we expect close to the 10\% line, and we do not know on which side.
+
+\section{Limits}
+
+\begin{itemize}
+\item October and November are open days. We say what we expected before the run (log, entry 21), but only February can confirm it.
+\item One exchange, two coins that move together, half a year. Trades only. The order book probably knows more.
+\item Six settings for each family. A specialist would get more out of each network, and a larger one might do better still: the GRU and the
+neural Hawkes process took the largest size on offer.
+\item The likelihood network was not tuned on its own. It has the size and the training of its twin, so that only the goal differs.
+\item The formula was found by looking at August. September, October and November did not see the search, but the same two coins and the
+same exchange did.
+\item No fees, no spread, no queue. A better $R^2$ is not a profit.
+\end{itemize}
+
+\section{Conclusion}
+
+When does a model that describes the market better forecast it worse? When it is paid per trade, and many trades say the same thing. In our
+fake markets it takes only 4\% of such pieces. On real trades the likelihood costs a fifth of the forecast on Bitcoin and a third on Ether,
+however free the model is. Without the bursts, that cost is nearly gone.
+
+What does fixing it cost? A neural Hawkes process that is trained on the forecast is free of both faults. It gains about 30\% over our old
+regression and takes 578\,ns per trade instead of 32. Roughly half of that gain is to be had for 42\,ns,
+because it could be written down: \emph{count a trade less when its own side has just traded, and trust an imbalance more when there is more
+behind it.} One and thirty seconds ahead the same formula helps as well, by 18 to 29\%. On a small chip its cheapest form
+takes 48\,ns and no divider, and the old regression 86\,ns.
+
+What we take from this is less a model than a way of working. The network was not the goal. It was the instrument that showed us where to
+look.
+
+\appendix
+\section{The networks in detail}\label{app:nets}
+
+\paragraph{The neural Hawkes process} has $D=32$ cells. Between trades each cell $c$ fades towards its target $\bar c$, and the network sees
+$h$:
+\begin{equation}
+c(t)=\bar c+(c-\bar c)\,e^{-\delta(t-t_i)},\qquad h(t)=o\,\tanh c(t).
+\end{equation}
+A trade on side $s$ comes in with $g=W_s+U^{\top}h+d$, seven numbers for each cell: $i,f,\bar i,\bar f,o',z,k$. With
+$\sigma(x)=1/(1+e^{-x})$ they set
+\begin{equation}
+c\leftarrow\sigma(f)\,c(t)+\sigma(i)\tanh z,\qquad \bar c\leftarrow\sigma(\bar f)\,\bar c+\sigma(\bar i)\tanh z,\qquad \delta\leftarrow e^{k},\qquad o\leftarrow\sigma(o').
+\end{equation}
+The rates are $\lambda_s(t)=\lambda_0\ln(1+e^{v_s\cdot h(t)+b_s})$, and the forecast is $w\cdot h(t)+w_0$. Together that is about 7,900
+weights. Three things differ from \citet{mei2017}, all because trades are microseconds to minutes apart. The cells start with half-lives
+spread evenly from 1\,ms to 67\,s. A slow cell sees many more trades before it fades, so each one moves it less at the start. And the speed
+is $e^k$, so that one step of learning means the same at a millisecond and at a minute. For the likelihood, the integral between two trades
+is taken at four points that lie close together just after a trade.
+
+\paragraph{Training.} Adam \citep{kingma2015}, with a step size that falls from 0.01 to zero. The days are laid end to end and cut into 64
+streams, and each step learns from the next 128 trades of all streams. The memory runs on from step to step, the gradient does not. Targets
+are mostly noise, so the weights jump about, and we use their average over the last third of the steps.
+
+\paragraph{The GRU} \citep{cho2014} has 32 cells and takes one step per second. It sees $\ln(1+\text{buys})$ and $\ln(1+\text{sells})$ of
+that second. It learns from pieces of five minutes, in five passes.
+
+\paragraph{The small network and the trees} see eight numbers: for each of the four damped memories, the ratio and the logarithm of the sum.
+The network has two layers of 16 neurons and a straight line past them. The trees are 600, with up to 16 leaves each, in scikit-learn's
+version of LightGBM \citep{ke2017}, and they learn what the straight line leaves over.
+
+\section{What went wrong on the way}
+
+\begin{itemize}
+\item \textbf{Fake bursts that were too tame.} With burst sizes from a textbook formula, five memories suffered no harm at all, and we
+nearly wrote that down as the result. Real sizes have a long tail: one decision in 49 comes in ten pieces or more.
+\item \textbf{A search that got stuck.} The classic model trained on the forecast lost 40\% of its score on some days, because the best
+weights lie close to the point where the model explodes. It now starts from two places and takes the better answer.
+\item \textbf{Too few bits in the wrong place.} The first whole-number version of the damped regression lost 3.9\% even with many bits
+everywhere else. The number $r$ had only four behind the point.
+\item \textbf{A circuit that was one bit too narrow.} With three bits per clock cycle, the divider's answer lost its last bit. The
+comparison with the C++ engine found it at once.
+\item \textbf{A rival that was slow only in our code.} The small network took 266\,ns at first. Half of that was our engine and not the
+network. We looked because the GRU, with eight times as many multiplications, had needed less.
+\end{itemize}
+
+\begin{thebibliography}{99}\small
+\bibitem[Bosser and Ben~Taieb(2023)]{bosser2023} T.~Bosser, S.~Ben~Taieb. On the predictive accuracy of neural temporal point process models for continuous-time event data. \emph{Transactions on Machine Learning Research}, 2023. \href{https://arxiv.org/abs/2306.17066}{arXiv:2306.17066}
+\bibitem[Cho et~al.(2014)]{cho2014} K.~Cho, B.~van~Merri\"enboer, C.~Gulcehre, D.~Bahdanau, F.~Bougares, H.~Schwenk, Y.~Bengio. Learning phrase representations using RNN encoder--decoder for statistical machine translation. \emph{EMNLP 2014}, pp.~1724--1734. \href{https://doi.org/10.3115/v1/D14-1179}{doi:10.3115/v1/D14-1179}
+\bibitem[Deshpande et~al.(2021)]{deshpande2021} P.~Deshpande, K.~Marathe, A.~De, S.~Sarawagi. Long horizon forecasting with temporal point processes. \emph{WSDM 2021}. \href{https://doi.org/10.1145/3437963.3441740}{doi:10.1145/3437963.3441740}
+\bibitem[Ke et~al.(2017)]{ke2017} G.~Ke, Q.~Meng, T.~Finley, T.~Wang, W.~Chen, W.~Ma, Q.~Ye, T.-Y.~Liu. LightGBM: a highly efficient gradient boosting decision tree. \emph{NeurIPS 2017}.
+\bibitem[Kingma and Ba(2015)]{kingma2015} D.~P.~Kingma, J.~Ba. Adam: a method for stochastic optimization. \emph{ICLR 2015}. \href{https://arxiv.org/abs/1412.6980}{arXiv:1412.6980}
+\bibitem[Lee(2026)]{lee2026} H.~Lee. Event definition and the branching ratio: Hawkes estimates of price-change clustering in the consolidated quote feed. \href{https://arxiv.org/abs/2610.36317}{arXiv:2610.36317}, 2026.
+\bibitem[Lillo et~al.(2005)]{lillo2005} F.~Lillo, S.~Mike, J.~D.~Farmer. Theory for long memory in supply and demand. \emph{Physical Review E} 71:066122, 2005. \href{https://doi.org/10.1103/PhysRevE.71.066122}{doi:10.1103/PhysRevE.71.066122}
+\bibitem[Marcellino et~al.(2006)]{marcellino2006} M.~Marcellino, J.~H.~Stock, M.~W.~Watson. A comparison of direct and iterated multistep AR methods for forecasting macroeconomic time series. \emph{Journal of Econometrics} 135(1--2):499--526, 2006. \href{https://doi.org/10.1016/j.jeconom.2005.07.020}{doi:10.1016/j.jeconom.2005.07.020}
+\bibitem[Mei and Eisner(2017)]{mei2017} H.~Mei, J.~Eisner. The neural Hawkes process: a neurally self-modulating multivariate point process. \emph{NeurIPS 2017}. \href{https://arxiv.org/abs/1612.09328}{arXiv:1612.09328}
+\bibitem[Nittur~Anantha et~al.(2025)]{nittur2025b} A.~Nittur~Anantha, S.~Jain, P.~Maiti. Order-flow filtration and directional association with short-horizon returns. We read the first version. \href{https://arxiv.org/abs/2507.22712}{arXiv:2507.22712}, 2025.
+\bibitem[Potters and Bouchaud(2003)]{potters2003} M.~Potters, J.-P.~Bouchaud. More statistical properties of order books and price impact. \emph{Physica A} 324(1--2):133--140, 2003. \href{https://doi.org/10.1016/S0378-4371(02)01896-4}{doi:10.1016/S0378-4371(02)01896-4}
+\bibitem[Shah et~al.(2019)]{shah2019} D.~Shah, E.~Hung, C.~Wolf, S.~Bazanski, D.~Gisselquist, M.~Milanovi\'c. Yosys+nextpnr: an open source framework from Verilog to bitstream for commercial FPGAs. \emph{FCCM 2019}. \href{https://doi.org/10.1109/FCCM.2019.00010}{doi:10.1109/FCCM.2019.00010}
+\bibitem[Shi and Cartlidge(2022)]{shi2022} Z.~Shi, J.~Cartlidge. State dependent parallel neural Hawkes process for limit order book event stream prediction and simulation. \emph{KDD 2022}, pp.~1607--1615. \href{https://doi.org/10.1145/3534678.3539462}{doi:10.1145/3534678.3539462}
+\bibitem[Singh(2026)]{singh2026} R.~Singh. How much Hawkes is worth its latency? Five-second order flow forecasts on 61 locked days, 2026. \url{https://github.com/rishav-singh15/hawkes-orderflow}, \texttt{report/paper.pdf}.
+\bibitem[Stockman et~al.(2026)]{stockman2026} S.~Stockman, D.~J.~Lawson, M.~J.~Werner. EarthquakeNPP: a benchmark for earthquake forecasting with neural point processes. \emph{Transactions on Machine Learning Research}, 2026. \href{https://arxiv.org/abs/2410.08226}{arXiv:2410.08226}
+\bibitem[Xia and Tong(2011)]{xia2011} Y.~Xia, H.~Tong. Feature matching in time series modeling. \emph{Statistical Science} 26(1):21--46, 2011. \href{https://doi.org/10.1214/10-STS345}{doi:10.1214/10-STS345}
+\bibitem[Zhuang et~al.(2002)]{zhuang2002} J.~Zhuang, Y.~Ogata, D.~Vere-Jones. Stochastic declustering of space-time earthquake occurrences. \emph{Journal of the American Statistical Association} 97(458):369--380, 2002. We could read only the abstract. \href{https://doi.org/10.1198/016214502760046925}{doi:10.1198/016214502760046925}
+\end{thebibliography}
+\end{document}
